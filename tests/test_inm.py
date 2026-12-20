@@ -78,8 +78,9 @@ class EngineTest(unittest.TestCase):
         trip = r["trip"]
         for m in trip["moments"]:
             at = inm.parse_utc(m["at"])
-            self.assertTrue(inm.parse_utc(trip["start"]) <= at <= inm.parse_utc(trip["end"]))
-            if m["kind"] != "in_transit":
+            earliest = inm.parse_utc(trip["start"]) - (inm.timedelta(hours=2) if m["kind"] == "departure" else inm.timedelta(0))
+            self.assertTrue(earliest <= at <= inm.parse_utc(trip["end"]), m)
+            if m["kind"] not in ("in_transit", "departure"):
                 hour = at.astimezone(inm.ZoneInfo("Europe/Lisbon")).hour
                 self.assertTrue(8 <= hour <= 22, m)
 
@@ -132,6 +133,56 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(r["stats"]["nights_away"], 4)
         self.assertIn("Portugal", r["countries"])
         self.assertFalse(run("--now", "2027-01-15T12:00:00Z", "status")["report_due"])
+
+    def test_departure_postcard_at_the_airport(self):
+        trip = self.book(PLAN, "2026-12-19T22:10:00Z", "--dry-run")["trip"]
+        first = trip["moments"][0]
+        self.assertEqual(first["kind"], "departure")
+        self.assertEqual(first["city"], "New York")
+        self.assertLess(inm.parse_utc(first["at"]), inm.parse_utc(trip["start"]))
+
+    def test_heartbeat_silent_when_nothing_due(self):
+        self.book(PLAN)
+        h = run("--now", "2026-12-20T15:00:00Z", "heartbeat")  # 10:00 in New York, trip not started
+        self.assertEqual(h["action"], "silent")
+        self.assertEqual(h["due_moments"], [])
+        self.assertTrue(h["next_heartbeat"])
+
+    def test_heartbeat_acts_on_due_postcards(self):
+        self.book(PLAN)
+        h = run("--now", "2026-12-24T15:00:00Z", "heartbeat")  # 10:00 in New York
+        self.assertEqual(h["action"], "act")
+        self.assertIn("postcards", h["todo"])
+        self.assertGreater(len(h["due_moments"]), 0)
+
+    def test_heartbeat_waits_out_quiet_hours(self):
+        self.book(PLAN)
+        h = run("--now", "2026-12-24T08:00:00Z", "heartbeat")  # 03:00 in New York
+        self.assertEqual(h["action"], "wait")
+        self.assertEqual(h["due_moments"], [])
+        self.assertEqual(h["next_heartbeat"], "2026-12-24T13:00:00Z")  # 08:00 New York
+        h = run("--now", "2026-12-24T13:00:00Z", "heartbeat")
+        self.assertEqual(h["action"], "act")
+
+    def test_heartbeat_plans_when_rested(self):
+        h = run("--now", "2026-12-21T15:00:00Z", "heartbeat")
+        self.assertEqual(h["action"], "act")
+        self.assertIn("plan_trip", h["todo"])
+
+    def test_page_is_offline_and_marked_simulated(self):
+        self.book(PLAN)
+        s = run("--now", "2026-12-24T15:00:00Z", "status")
+        run("reveal", s["due_moments"][0]["id"], "--caption", "<b>pasteis</b> & coffee")
+        out = Path(self.tmp.name) / "fp.html"
+        r = run("--now", "2026-12-24T15:00:00Z", "page", "--out", str(out))
+        self.assertTrue(r["ok"], r)
+        html = out.read_text()
+        self.assertIn("NOT A REAL TICKET", html)
+        self.assertIn("TP210", html)
+        self.assertIn("&lt;b&gt;pasteis&lt;/b&gt; &amp; coffee", html)
+        self.assertNotIn("http://", html)
+        self.assertNotIn("src=\"https", html)
+        self.assertIn('class="land"', html)
 
     def test_westbound_slower(self):
         east = inm.estimate_minutes("flight", inm.haversine_km(NYC, LIS), NYC, LIS)

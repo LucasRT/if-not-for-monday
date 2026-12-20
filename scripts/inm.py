@@ -162,6 +162,7 @@ def cmd_init(args):
             "moments_per_day": [lo, hi],
             "report_every_days": args.report_every_days,
             "rest_days": [1, 4],
+            "quiet_hours": [int(x) for x in args.quiet_hours.split("-")],
             "avatar_dir": str(home_dir() / "avatar"),
         },
         "base": home,
@@ -241,6 +242,9 @@ def build_trip(state: dict, plan: dict, booked_at: datetime, allow_past: bool) -
                 "ticket": {"ref": f"{trip_id}-{t_index}", "status": SIMULATED},
                 "source": s.get("source", "estimated"),
             }
+            for extra in ("aircraft", "terminal", "gate"):
+                if s.get(extra):
+                    seg[extra] = str(s[extra])
             segments.append(seg)
             here, cursor = to, arr
         elif kind == "stay":
@@ -294,7 +298,15 @@ def plan_moments(state: dict, trip: dict, rng: random.Random) -> list:
                         "country": where["country"], "kind": kind, "segment": seg_index, "hint": hint,
                         "revealed": False})
 
+    first_move = True
     for idx, seg in enumerate(trip["segments"]):
+        if seg["type"] != "stay" and (first_move or (seg["type"] == "flight" and rng.random() < 0.5)):
+            # At the airport or station before leaving: check-in, gate, platform.
+            lead = rng.randint(60, 100) if seg["type"] == "flight" else rng.randint(10, 25)
+            add(parse_utc(seg["depart"]) - timedelta(minutes=lead), seg["from"], "departure", idx,
+                " ".join(x for x in (seg["type"], seg["number"], "to", seg["to"]["city"]) if x))
+        if seg["type"] != "stay":
+            first_move = False
         if seg["type"] == "stay":
             p = seg["place"]
             tz = ZoneInfo(p["tz"])
@@ -527,6 +539,86 @@ def cmd_next(args):
          "report_due": report, "next_wake": next_wake(state, now)})
 
 
+def in_quiet_hours(prof: dict, now: datetime):
+    """Return (quiet?, UTC time quiet hours end) for the user's home time zone."""
+    start, end = prof.get("quiet_hours", [23, 8])
+    if start == end:
+        return False, None
+    tz = ZoneInfo(prof["home"]["tz"])
+    loc = now.astimezone(tz)
+    quiet = (start <= loc.hour or loc.hour < end) if start > end else (start <= loc.hour < end)
+    if not quiet:
+        return False, None
+    day = loc.date() if loc.hour < end else loc.date() + timedelta(days=1)
+    return True, datetime.combine(day, time(end, 0), tz).astimezone(timezone.utc)
+
+
+HEARTBEAT_EVERY = timedelta(hours=2)
+
+
+def cmd_heartbeat(args):
+    """One call per scheduled wake. Says whether to message the user, and what to do."""
+    state = load_state()
+    now = now_utc(args)
+    refresh(state, now)
+    prof = state["profile"]
+    d = describe(state, now)
+    due = due_moments(state, now)
+    ready = d["where"]["state"] == "ready_to_plan"
+    report = now - parse_utc(state["last_report_at"]) >= timedelta(days=prof["report_every_days"])
+    quiet, quiet_ends = in_quiet_hours(prof, now)
+    state["last_heartbeat_at"] = iso(now)
+    save_state(state)
+
+    todo = []
+    if due:
+        todo.append("postcards")
+    if ready:
+        todo.append("plan_trip")
+    if report:
+        todo.append("report")
+
+    if quiet and todo:
+        action, todo_now = "wait", []
+        say = (f"It is the user's night (quiet hours). Do not message the user. "
+               f"Wake again at {iso(quiet_ends)}; everything due will still be due.")
+        wake = quiet_ends
+    elif todo:
+        action, todo_now = "act", todo
+        steps = []
+        if due:
+            steps.append(f"write {len(due)} due postcard(s) (SKILL.md step 2; more than 3 means pick the best and `fold` the rest)")
+        if ready:
+            steps.append("plan and book the next trip yourself, no need to ask (SKILL.md step 3), then announce it")
+        if report:
+            steps.append("add a footprint report (SKILL.md step 5)")
+        say = "Send the user ONE message: " + "; then ".join(steps) + "."
+        wake = None
+    else:
+        action, todo_now = "silent", []
+        say = "Nothing is due. Do not message the user. End this run quietly."
+        wake = None
+    nxt = next_wake(state, now)
+    if wake is None:
+        cands = [now + HEARTBEAT_EVERY] + ([parse_utc(nxt)] if nxt else [])
+        wake = min(cands)
+    out({
+        "ok": True,
+        "action": action,  # act | silent | wait
+        "todo": todo_now,
+        "instructions": say,
+        "now_utc": iso(now),
+        "user_home_time": local_str(now, prof["home"]["tz"]),
+        "quiet_hours": quiet,
+        **d,
+        "due_moments": due if action == "act" else [],
+        "due_count": len(due),
+        "report_due": report,
+        "needs_new_trip": ready,
+        "next_heartbeat": iso(wake),
+    })
+
+
 def cmd_reveal(args):
     state = load_state()
     found = False
@@ -677,6 +769,20 @@ def cmd_report(args):
     out(res)
 
 
+def cmd_page(args):
+    """Write the footprint page: one self-contained HTML file."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import page  # noqa: E402  (sibling module, standard library only)
+    state = load_state()
+    now = now_utc(args)
+    refresh(state, now)
+    save_state(state)
+    dest = Path(args.out).expanduser() if args.out else home_dir() / "footprints.html"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(page.render(state, now, describe(state, now)["where"]), encoding="utf-8")
+    out({"ok": True, "page": str(dest), "bytes": dest.stat().st_size})
+
+
 def cmd_profile(args):
     state = load_state()
     prof = state["profile"]
@@ -689,7 +795,7 @@ def cmd_profile(args):
                 prof[k] = v
             elif k == "report_every_days":
                 prof[k] = int(v)
-            elif k in ("moments_per_day", "rest_days"):
+            elif k in ("moments_per_day", "rest_days", "quiet_hours"):
                 prof[k] = [int(x) for x in v.split("-")]
             else:
                 die(f"Cannot set {k}. Home changes need `init --force`.")
@@ -717,6 +823,7 @@ def main(argv=None):
     p.add_argument("--budget", default="comfortable", help="shoestring | comfortable | lavish (all imaginary)")
     p.add_argument("--moments-per-day", default="1-2")
     p.add_argument("--report-every-days", type=int, default=7)
+    p.add_argument("--quiet-hours", default="23-8", help="No proactive messages between these hours, user's home time.")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_init)
 
@@ -732,6 +839,7 @@ def main(argv=None):
     sub.add_parser("cancel", help="Void a booked trip that has not started.").set_defaults(fn=cmd_cancel)
     sub.add_parser("end-early", help="Cut the current trip short where the stand-in is now.").set_defaults(fn=cmd_end_early)
     sub.add_parser("next", help="When will the next thing happen (for schedulers).").set_defaults(fn=cmd_next)
+    sub.add_parser("heartbeat", help="Run on every scheduled wake: act, stay silent, or wait out quiet hours.").set_defaults(fn=cmd_heartbeat)
 
     p = sub.add_parser("reveal", help="Mark a due moment as sent, saving its caption and photo.")
     p.add_argument("id")
@@ -763,6 +871,10 @@ def main(argv=None):
     p.add_argument("--all", action="store_true")
     p.add_argument("--mark", action="store_true", help="Record that a report was sent now.")
     p.set_defaults(fn=cmd_report)
+
+    p = sub.add_parser("page", help="Write the footprint page (passport, route map, boarding passes, postcards) as HTML.")
+    p.add_argument("--out", help="Where to write it. Default: <save dir>/footprints.html")
+    p.set_defaults(fn=cmd_page)
 
     p = sub.add_parser("profile", help="Show or change the profile.")
     p.add_argument("--set", nargs="*", metavar="KEY=VALUE")

@@ -14,6 +14,9 @@ and anything the stand-in "wants". When in doubt, the stricter reading wins.
   form on any site, even with fake data, even if a tool would allow it. Do not add to
   carts, hold seats, request quotes, or start a free trial.
 - Never contact real businesses (email, phone, chat, forms) on the stand-in's behalf.
+- Never use the host agent's own shopping, ordering, travel-booking or payment features
+  for the stand-in, even if they are built in and the user has connected a card. If
+  the host asks to approve a purchase, something is wrong: stop and decline.
 - Every ticket shown carries the line `SIMULATED - NOT A REAL TICKET - NO MONEY WAS
   SPENT`. Every amount of money is labelled imaginary.
 - If the user asks you to make a real booking, say that this skill can't do that by
