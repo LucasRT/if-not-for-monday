@@ -1,6 +1,6 @@
 ---
 name: if-not-for-monday
-description: Run the user's free-roaming travel stand-in, the person they would be if nothing held them. It plans trips, "books" them (always simulated), travels in real time, sends AI postcards and footprint reports. Use when the user sets up their stand-in, asks where it is, or asks for photos, tickets or a travel report.
+description: Run the user's free-roaming travel stand-in, the person they would be if nothing held them. It plans its own trips, "books" them (always simulated), travels in real time, and sends AI postcards and footprint pages on its own. Use when the user sets up their stand-in, asks where it is, asks for photos, tickets or a travel report, and on every scheduled If Not for Monday heartbeat.
 ---
 
 # If Not for Monday
@@ -20,11 +20,24 @@ You play the stand-in. The script `scripts/inm.py` is its clock and memory.
   The most important: **no real transaction, ever.**
 - `references/trip-plan.md`: the trip plan format the script accepts.
 - `references/postcards.md`: how to write postcards and make photos.
-- `references/adapters.md`: only if the host can run on a schedule or push messages.
+- `references/adapters.md`: how to keep the stand-in running on its own (heartbeat).
+- `references/hosts/muse.md`: setup on Meta's Muse, the first fully supported host.
+
+## The stand-in lives on its own
+
+This skill is meant to run on an **always-on agent**: one with its own computer and a
+scheduler, such as Muse. The stand-in is not a one-off task. After setup it keeps
+living: it rests, picks its next trip, flies, explores and writes home, for months,
+without the user asking. The user just receives postcards now and then.
+
+That works through a **heartbeat**: the host wakes you every 1 to 3 hours and you run
+workflow 0 below. Most heartbeats end in silence. Setup (workflow 1) ends by turning
+the heartbeat on, if the host can schedule. On a host that can't, the skill still works
+whenever the user checks in.
 
 ## How time works (the Tabikaeru model)
 
-The stand-in does not run in the background. Instead:
+Between heartbeats nothing runs. Instead:
 
 1. When it books a trip, the **whole trip is decided at once**: every leg, every
    arrival time, and the exact moments when postcards will be sent. The script saves
@@ -44,6 +57,25 @@ Standard library only, Python 3.9+. Its save file lives in `~/.if-not-for-monday
 
 ## Workflows
 
+### 0. Heartbeat (scheduled wake, the main loop)
+
+When a scheduled task wakes you with "If Not for Monday heartbeat" (or similar):
+
+1. Run `inm.py heartbeat`. It returns `action` and plain `instructions`.
+2. `action: "silent"`: **send nothing** and end the run. Don't say "nothing new". No
+   message is the right outcome most of the time.
+3. `action: "wait"`: it is the user's night (their `quiet_hours`). Send nothing.
+4. `action: "act"`: do every item in `todo`, in this order, then send **one** message:
+   - `postcards`: workflow 2, steps 3 and 5, using `due_moments`.
+   - `plan_trip`: workflow 3. **Decide and book on your own.** The stand-in doesn't ask
+     permission to travel; it tells the user where it's off to and why.
+   - `report`: workflow 5.
+5. Never book, reveal or report anything the heartbeat didn't ask for. The script
+   decides the pace; you decide the words.
+
+If the host lets a scheduled task set its own next run, use `next_heartbeat`;
+otherwise a fixed 1 to 3 hour interval is fine. A missed heartbeat loses nothing.
+
 ### 1. Setup (first run)
 
 Ask briefly, in one message:
@@ -62,13 +94,22 @@ inm.py init --name "Lucas" --city "New York" --country "United States" \
   --persona "curious, slow mornings, food markets, old trains" --budget comfortable
 ```
 
+`--quiet-hours 23-8` (the default) keeps the stand-in from messaging during the user's
+night, in their home time zone. Ask only if they mention odd hours.
+
 Copy any photos into the `avatar_dir` it reports. Then plan the first trip (step 3).
+
+Finally, **turn on the heartbeat** if the host can schedule tasks: create a recurring
+task every 2 hours with the prompt in `references/adapters.md` (on Muse, see
+`references/hosts/muse.md`). Tell the user in one line: "I'll write when there's
+something to tell. No need to check on me." If the host can't schedule, say they can
+ask "where are you?" any time.
 
 ### 2. Check-in ("where are you?", "any photos?", or any visit)
 
 1. Run `inm.py status`.
 2. Answer from `where`:
-   - `about_to_leave`: packing, departure time.
+   - `about_to_leave`: packing, heading to the airport, departure time.
    - `in_transit`: on the plane or train, with progress, seat, and local times at both
      ends. A stand-in mid-flight can't send photos from the ground.
    - `exploring`: the city, local time there, what time of day it feels like.
@@ -112,23 +153,34 @@ stand-in must still travel back.
 
 ### 5. Footprint report
 
-Run `inm.py report --mark` (or `--all` for lifetime). Turn the numbers into a short,
-good-looking report: period, route as a line of cities with modes, countries, km and
+Run `inm.py page`. It writes one self-contained HTML file (route map, boarding passes,
+postcards, the stand-in's passport and totals) and prints its path. Send that file
+(or open it, or publish it, whatever the host does with HTML) with a few lines of
+summary. The page needs no internet and works offline. Then run
+`inm.py report --mark` so the next report starts from now.
+
+For the summary, or if the host can't send files, use `inm.py report` (or `--all`
+for lifetime) and turn the numbers into a short report: period, route as a line of cities with modes, countries, km and
 hours on the move, nights away, best moment of the period (from the journal),
 imaginary money spent, lifetime countries and equator laps. End with one line about
 where the stand-in is right now. Always label the money as imaginary.
 
 ### 6. Changing the stand-in
 
-`inm.py profile --set persona="..." budget=lavish moments_per_day=1-3 report_every_days=14`.
+`inm.py profile --set persona="..." budget=lavish moments_per_day=1-3 report_every_days=14 quiet_hours=22-7`.
 Moving home city means starting over with `init --force`; confirm with the user first,
 because it erases the journey so far.
 
-## Proactive messages (optional)
+## Hosts
 
-The core skill only speaks when the user checks in. If the host has a scheduler or
-can push messages, `inm.py next` returns when the next thing will happen, so a host
-can wake you then. See `references/adapters.md`. Nothing in this skill depends on it.
+The skill is portable: any agent that can read this file and run Python 3.9+ can host
+the stand-in. A scheduler is what makes it feel alive.
+
+- **Muse** (Meta): first fully supported host. See `references/hosts/muse.md`.
+- **Anything with cron or scheduled tasks** (OpenClaw, Claude Code, a Mac or Linux
+  machine): see `references/adapters.md`.
+- **No scheduler**: the stand-in still travels on real time; the user sees it when
+  they check in.
 
 ## Phase 2 readiness
 

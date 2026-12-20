@@ -1,0 +1,72 @@
+# Running the stand-in on Muse
+
+Muse (Meta's personal agent) is a good home for the stand-in: it keeps working after
+the user closes the app, has its own computer to run scripts and keep files, can run
+recurring scheduled tasks, generates images, and messages the user on its own. That is
+exactly what the heartbeat needs.
+
+Muse changes quickly. If a step below doesn't match what Muse shows, follow Muse's own
+help pages ("How Muse works with skills", "How to manage reminders and scheduled tasks
+with Muse") and keep the same idea.
+
+## 1. Install the skill
+
+Muse reads skills in the open Agent Skills format: a folder with `SKILL.md` plus
+`references/` and `scripts/`. This folder is already in that format. Any of these
+works:
+
+- Send Muse the zip of this folder (or the repository link, if Muse can reach the
+  repository) and say: **"Install this as a skill called if-not-for-monday. Keep the
+  scripts folder."**
+- If Muse can only take pasted instructions, paste `SKILL.md`, then send the other
+  files and ask Muse to save them in a folder on its computer and use that folder as
+  `<skill-dir>`.
+
+Check it worked: ask Muse to run
+`python3 <skill-dir>/scripts/inm.py --help`. It should list `heartbeat` and `page`.
+
+Where the stand-in lives: the save folder `~/.if-not-for-monday` is created on the
+computer that runs the script (Muse's own computer, or the user's Mac if Muse runs it
+there). Keep it in one place; moving between them means copying that folder.
+
+## 2. Set up the stand-in
+
+Say: **"Set up my stand-in."** Muse follows workflow 1 in `SKILL.md`. Face photos, if
+the user wants selfies, go into the `avatar_dir` the script reports.
+
+## 3. Turn on the heartbeat
+
+Ask Muse to create a recurring scheduled task:
+
+> Every 2 hours, run this: "If Not for Monday heartbeat. Use the if-not-for-monday
+> skill: run inm.py heartbeat and follow its instructions. If it says silent or wait,
+> finish without messaging me. If it says act, do everything in todo and send me one
+> message with the postcard images or the footprint page."
+
+The task appears in Muse's Upcoming tab, where it can be paused or deleted. Every two
+hours is enough: postcards are planned 1 to 2 a day, plus departures and arrivals.
+
+If Muse sends a notification for every run even when the heartbeat is silent, tell it:
+"For this task, only notify me when the heartbeat says act." If that isn't possible,
+switch to every 3 hours.
+
+## 4. Postcards and the footprint page on Muse
+
+- **Images:** use Muse's own image generation with the prompt recipe in
+  `references/postcards.md`. Save each image into the save folder's `photos/` and pass
+  it to `inm.py reveal --photo`, so the footprint page can show it later.
+- **Footprint page:** `inm.py page` writes `footprints.html`. Send it as a file, or ask
+  Muse to show it, or turn it into a Muse Space if the user wants a page they can come
+  back to.
+
+## 5. Muse-specific rules (on top of the bible)
+
+- Muse has built-in shopping, trip planning and food ordering. **Never use any of
+  them for the stand-in.** Read-only lookups of schedules and prices are fine; anything
+  that books, holds, orders, pays or asks to approve a purchase is not. If Muse ever
+  shows a purchase approval for this skill, decline it.
+- Don't use Muse's email address, browser sign-ins or connected accounts to contact
+  airlines, hotels or anyone else on the stand-in's behalf.
+- Muse's memory may store the user's preferences. The stand-in's travel state lives
+  only in the save file; don't let remembered chat details override what
+  `inm.py status` says.
