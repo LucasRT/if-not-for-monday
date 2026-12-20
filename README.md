@@ -4,13 +4,16 @@
 
 An agent skill that gives you a travel stand-in: the version of you with no job and
 no ties. It lives in your city, decides where to go, "buys" tickets (always simulated,
-never real), travels on real-world time, and sends you AI postcards and footprint
-reports.
+never real), travels on real-world time, and sends you AI postcards and a footprint
+page with its passport, boarding passes and route map.
+
+It is built for always-on agents with a scheduler. Every couple of hours the agent
+runs a heartbeat; most of the time it stays quiet, and when something happens (a
+departure, a new city, a trip booked) it writes to you.
 
 ## Install
 
-Copy this folder into your agent's skills directory, for example:
-
+- **Muse** (first fully supported host): see `references/hosts/muse.md`.
 - Claude Code: `~/.claude/skills/if-not-for-monday/`
 - Other agents that read `SKILL.md` skills: their skills folder.
 - Agents without skill support: paste `SKILL.md` into the system prompt and give the
@@ -18,7 +21,12 @@ Copy this folder into your agent's skills directory, for example:
 
 Needs Python 3.9+ (standard library only). On Windows, run `pip install tzdata` once.
 
-Then say: **"Set up my stand-in."** Later: **"Where are you now?"**
+Then say: **"Set up my stand-in."** Setup ends by turning on the heartbeat (a task
+every 2 hours) if your agent can schedule tasks. Otherwise ask **"Where are you now?"**
+whenever you like.
+
+To make a zip for an agent that installs skills from a file:
+`git archive -o if-not-for-monday.zip --prefix=if-not-for-monday/ HEAD`
 
 ## What's inside
 
@@ -28,9 +36,11 @@ Then say: **"Set up my stand-in."** Later: **"Where are you now?"**
 | `references/bible.md` | Rules that override everything (zero real transactions, real time, faces) |
 | `references/trip-plan.md` | The trip format the time engine accepts |
 | `references/postcards.md` | Writing postcards and making photos |
-| `references/adapters.md` | Optional: wake on a schedule and push to Telegram, etc. |
+| `references/adapters.md` | The heartbeat: keep the stand-in running on any host |
+| `references/hosts/muse.md` | Setup on Meta's Muse |
 | `references/phase2.md` | Plan for the shared world where stand-ins meet |
-| `scripts/inm.py` | Time engine and save file |
+| `scripts/inm.py` | Time engine and save file (`heartbeat`, `status`, `book`, `page`...) |
+| `scripts/page.py`, `scripts/world_land.txt` | The footprint page (offline HTML, Natural Earth coastlines) |
 | `tests/` | `python3 -m unittest discover tests` |
 
 Your save file, avatar photos and postcards stay in `~/.if-not-for-monday/`.

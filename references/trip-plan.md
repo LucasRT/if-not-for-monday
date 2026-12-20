@@ -60,6 +60,8 @@ real times, assigns simulated ticket refs and seats, and schedules postcard mome
 
 - **Places** need `city`, `country`, `lat`, `lon`, and an IANA `tz`. Add `iata` for
   airports and `station` for stations when known.
+- **Optional details** for the boarding pass: `aircraft`, `terminal`, `gate`. Only fill
+  them from a real lookup or leave them out. Never guess a gate.
 - **Transport** types: `flight`, `train`, `bus`, `ferry`, `drive`. Each needs
   `depart_local` (local time at the departure place, no offset). `duration_min` is
   optional: give it when you know the real schedule, otherwise the script estimates

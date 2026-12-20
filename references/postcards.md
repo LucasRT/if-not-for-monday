@@ -14,7 +14,8 @@ A postcard is one image plus two to five lines from the stand-in. Each due momen
 - `local` is the stand-in's local time. Make the scene match it: light, meals,
   opening hours. 17:51 in December in Lisbon is after sunset, so "Tram 28 at dawn"
   becomes a memory from this morning, or wait for a later moment.
-- `kind`: `arrival` (first hours, tired, new smells), `wander`, `meal`, `evening`,
+- `kind`: `departure` (check-in, security, the gate, the platform; the trip is about
+  to start), `arrival` (first hours, tired, new smells), `wander`, `meal`, `evening`,
   `in_transit` (window seat, station platform, ferry deck).
 - `hint` is a suggestion, not an order.
 
