@@ -1,0 +1,143 @@
+"""Tests for the If Not for Monday time engine. Run: python3 -m unittest discover tests"""
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import inm  # noqa: E402
+
+NYC = {"city": "New York", "country": "United States", "iata": "JFK", "lat": 40.64, "lon": -73.78, "tz": "America/New_York"}
+LIS = {"city": "Lisbon", "country": "Portugal", "iata": "LIS", "lat": 38.77, "lon": -9.13, "tz": "Europe/Lisbon"}
+SYD = {"city": "Sydney", "country": "Australia", "iata": "SYD", "lat": -33.94, "lon": 151.18, "tz": "Australia/Sydney"}
+
+PLAN = {"title": "Lisbon", "segments": [
+    {"type": "flight", "from": NYC, "to": LIS, "depart_local": "2026-12-22T21:30", "number": "TP210", "fare_usd": 540},
+    {"type": "stay", "place": LIS, "lodging": {"name": "Alfama", "nightly_usd": 100}, "plans": ["tram"]},
+    {"type": "flight", "from": LIS, "to": NYC, "depart_local": "2026-12-27T11:00", "number": "TP201", "fare_usd": 600},
+]}
+
+
+def run(*argv):
+    buf = io.StringIO()
+    try:
+        with redirect_stdout(buf):
+            inm.main(list(argv))
+    except SystemExit:
+        pass
+    text = buf.getvalue()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["INM_HOME"] = self.tmp.name
+        run("--now", "2026-12-19T22:00:00Z", "init", "--name", "Test", "--city", "New York",
+            "--country", "United States", "--lat", "40.71", "--lon", "-74.0", "--tz", "America/New_York")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def book(self, plan, now="2026-12-19T22:10:00Z", *extra):
+        f = Path(self.tmp.name) / "plan.json"
+        f.write_text(json.dumps(plan))
+        return run("--now", now, "book", str(f), *extra)
+
+    def test_full_trip_timeline(self):
+        r = self.book(PLAN)
+        self.assertTrue(r["ok"], r)
+        s = run("--now", "2026-12-21T12:00:00Z", "status")
+        self.assertEqual(s["where"]["state"], "about_to_leave")
+        s = run("--now", "2026-12-23T05:00:00Z", "status")
+        self.assertEqual(s["where"]["state"], "in_transit")
+        s = run("--now", "2026-12-24T15:00:00Z", "status")
+        self.assertEqual(s["where"]["state"], "exploring")
+        self.assertEqual(s["where"]["city"], "Lisbon")
+        self.assertGreater(s["due_count"], 0)
+        s = run("--now", "2027-01-15T12:00:00Z", "status")
+        self.assertEqual(s["where"]["state"], "ready_to_plan")
+        self.assertTrue(s["where"]["at_home"])
+
+    def test_same_answer_every_time(self):
+        self.book(PLAN)
+        a = run("--now", "2026-12-25T12:00:00Z", "status")
+        b = run("--now", "2026-12-25T12:00:00Z", "status")
+        self.assertEqual(a["due_moments"], b["due_moments"])
+
+    def test_moments_only_inside_trip_and_waking_hours(self):
+        r = self.book(PLAN, "2026-12-19T22:10:00Z", "--dry-run")
+        trip = r["trip"]
+        for m in trip["moments"]:
+            at = inm.parse_utc(m["at"])
+            self.assertTrue(inm.parse_utc(trip["start"]) <= at <= inm.parse_utc(trip["end"]))
+            if m["kind"] != "in_transit":
+                hour = at.astimezone(inm.ZoneInfo("Europe/Lisbon")).hour
+                self.assertTrue(8 <= hour <= 22, m)
+
+    def test_no_teleport(self):
+        plan = json.loads(json.dumps(PLAN))
+        plan["segments"][0]["from"] = LIS
+        r = self.book(plan)
+        self.assertFalse(r["ok"])
+        self.assertIn("teleport", r["error"])
+
+    def test_departure_needs_lead_time(self):
+        plan = json.loads(json.dumps(PLAN))
+        plan["segments"][0]["depart_local"] = "2026-12-19T17:30"  # 22:30Z, 20 min after booking
+        r = self.book(plan)
+        self.assertFalse(r["ok"])
+
+    def test_impossible_nonstop(self):
+        plan = {"segments": [{"type": "flight", "from": LIS, "to": SYD, "depart_local": "2027-01-05T10:00"},
+                             {"type": "stay", "place": SYD, "nights": 3}]}
+        plan["segments"][0]["from"] = NYC
+        plan["segments"][0]["to"] = SYD
+        r = self.book(plan)
+        self.assertFalse(r["ok"])
+        self.assertIn("nonstop", r["error"])
+
+    def test_one_trip_at_a_time_and_cancel(self):
+        self.book(PLAN)
+        self.assertFalse(self.book(PLAN)["ok"])
+        self.assertTrue(run("--now", "2026-12-20T00:00:00Z", "cancel")["ok"])
+        self.assertTrue(self.book(PLAN, "2026-12-20T00:10:00Z")["ok"])
+
+    def test_reveal_once(self):
+        self.book(PLAN)
+        s = run("--now", "2026-12-24T15:00:00Z", "status")
+        mid = s["due_moments"][0]["id"]
+        self.assertTrue(run("reveal", mid, "--caption", "hi")["ok"])
+        self.assertFalse(run("reveal", mid, "--caption", "again")["ok"])
+        s2 = run("--now", "2026-12-24T15:00:00Z", "status")
+        self.assertNotIn(mid, [m["id"] for m in s2["due_moments"]])
+
+    def test_ticket_is_marked_simulated(self):
+        self.book(PLAN)
+        text = run("ticket")
+        self.assertIn("SIMULATED - NOT A REAL TICKET", text)
+
+    def test_report(self):
+        self.book(PLAN)
+        r = run("--now", "2027-01-15T12:00:00Z", "report", "--mark")
+        self.assertEqual(r["stats"]["flights"], 2)
+        self.assertEqual(r["stats"]["nights_away"], 4)
+        self.assertIn("Portugal", r["countries"])
+        self.assertFalse(run("--now", "2027-01-15T12:00:00Z", "status")["report_due"])
+
+    def test_westbound_slower(self):
+        east = inm.estimate_minutes("flight", inm.haversine_km(NYC, LIS), NYC, LIS)
+        west = inm.estimate_minutes("flight", inm.haversine_km(LIS, NYC), LIS, NYC)
+        self.assertGreater(west, east)
+
+
+if __name__ == "__main__":
+    unittest.main()
