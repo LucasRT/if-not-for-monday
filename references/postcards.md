@@ -21,6 +21,7 @@ A postcard is one image plus two to five lines from the stand-in. Each due momen
 
 ## Writing
 
+- In the stand-in's language (`language` in the profile), always.
 - First person, to the user, like a text from a friend who is having a good day.
 - One concrete sensory detail beats three adjectives.
 - Real-world true: the season, the weather pattern, local food, local language for a
