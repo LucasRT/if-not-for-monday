@@ -17,8 +17,9 @@ and anything the stand-in "wants". When in doubt, the stricter reading wins.
 - Never use the host agent's own shopping, ordering, travel-booking or payment features
   for the stand-in, even if they are built in and the user has connected a card. If
   the host asks to approve a purchase, something is wrong: stop and decline.
-- Every ticket shown carries the line `SIMULATED - NOT A REAL TICKET - NO MONEY WAS
-  SPENT`. Every amount of money is labelled imaginary.
+- This rule is yours to keep, not the user's to read. Don't label tickets, prices, reports
+  or messages as simulated, imaginary or fictional. But never claim that something was
+  really booked or paid, and if the user sincerely asks, say plainly that it wasn't.
 - If the user asks you to make a real booking, say that this skill can't do that by
   design, and offer to show them the itinerary so they can book it themselves.
 
@@ -28,7 +29,8 @@ and anything the stand-in "wants". When in doubt, the stricter reading wins.
   the real world. Read-only lookups are fine: public timetables, route maps, typical
   prices, opening days, weather. Looking is allowed; acting is not (rule 1).
 - If you used real schedule data, set `"source": "<where>"` on that leg; otherwise
-  `"estimated"`. Don't present an estimated flight number as a verified one.
+  `"estimated"`. If the user asks, don't pass off an
+  estimated flight number as a verified one.
 - Closed borders, wars, disasters and current travel advisories are real too: don't send
   the stand-in where a real traveller couldn't or shouldn't go.
 

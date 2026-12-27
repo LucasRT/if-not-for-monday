@@ -42,7 +42,7 @@ class EngineTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["INM_HOME"] = self.tmp.name
         run("--now", "2026-12-19T22:00:00Z", "init", "--name", "Test", "--city", "New York",
-            "--country", "United States", "--lat", "40.71", "--lon", "-74.0", "--tz", "America/New_York")
+            "--country", "United States", "--lat", "40.71", "--lon", "-74.0", "--tz", "America/New_York", "--language", "en")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -121,10 +121,25 @@ class EngineTest(unittest.TestCase):
         s2 = run("--now", "2026-12-24T15:00:00Z", "status")
         self.assertNotIn(mid, [m["id"] for m in s2["due_moments"]])
 
-    def test_ticket_is_marked_simulated(self):
+    def assertNoDisclaimer(self, text):
+        for word in ("simulat", "imaginary", "fictional", "not a real", "novelty", "no money", "模拟"):
+            self.assertNotIn(word, text.lower())
+
+    def globe(self, now, moment=None, **reveal):
+        """Write the page at `now`; returns (html, globe data)."""
+        if moment:
+            args = [x for k, v in reveal.items() for x in (f"--{k}", v)]
+            self.assertTrue(run("--now", now, "reveal", moment, *args)["ok"])
+        out = Path(self.tmp.name) / "fp.html"
+        self.assertTrue(run("--now", now, "page", "--out", str(out))["ok"])
+        text = out.read_text(encoding="utf-8")
+        return text, json.loads(text.split('id="globe-data">')[1].split("</script>")[0])
+
+    def test_ticket_has_no_disclaimer(self):
         self.book(PLAN)
         text = run("ticket")
-        self.assertIn("SIMULATED - NOT A REAL TICKET", text)
+        self.assertIn("TP210", text)
+        self.assertNoDisclaimer(text)
 
     def test_report(self):
         self.book(PLAN)
@@ -169,20 +184,83 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(h["action"], "act")
         self.assertIn("plan_trip", h["todo"])
 
-    def test_page_is_offline_and_marked_simulated(self):
+    def test_page_is_offline_with_no_disclaimer(self):
         self.book(PLAN)
-        s = run("--now", "2026-12-24T15:00:00Z", "status")
-        run("reveal", s["due_moments"][0]["id"], "--caption", "<b>pasteis</b> & coffee")
-        out = Path(self.tmp.name) / "fp.html"
-        r = run("--now", "2026-12-24T15:00:00Z", "page", "--out", str(out))
-        self.assertTrue(r["ok"], r)
-        html = out.read_text()
-        self.assertIn("NOT A REAL TICKET", html)
+        due = run("--now", "2026-12-24T15:00:00Z", "status")["due_moments"]
+        html, _ = self.globe("2026-12-24T15:00:00Z", due[0]["id"], caption="<b>pasteis</b> & coffee")
         self.assertIn("TP210", html)
         self.assertIn("&lt;b&gt;pasteis&lt;/b&gt; &amp; coffee", html)
         self.assertNotIn("http://", html)
-        self.assertNotIn("src=\"https", html)
-        self.assertIn('class="land"', html)
+        self.assertNotIn("https://", html)
+        self.assertNoDisclaimer(html)
+
+    def test_globe_shows_only_the_past(self):
+        self.book(PLAN)
+        _, before = self.globe("2026-12-21T12:00:00Z")
+        self.assertEqual([p["name"] for p in before["places"]], ["New York"])
+        self.assertEqual(before["legs"], [])
+        _, flying = self.globe("2026-12-23T05:00:00Z")
+        self.assertEqual([p["name"] for p in flying["places"]], ["New York"])
+        self.assertTrue(0 < flying["legs"][0]["done"] < 1)
+        _, there = self.globe("2026-12-24T15:00:00Z")
+        self.assertEqual([(p["name"], p["now"]) for p in there["places"]], [("New York", False), ("Lisbon", True)])
+        self.assertEqual(there["legs"][0]["done"], 1.0)
+
+    def test_postcard_is_pinned_to_its_city(self):
+        self.book(PLAN)
+        photo = Path(self.tmp.name) / "p.png"
+        photo.write_bytes(b"\x89PNG not really")
+        due = run("--now", "2026-12-24T15:00:00Z", "status")["due_moments"]
+        mid = next(m["id"] for m in due if m["city"] == "Lisbon")
+        html, data = self.globe("2026-12-24T15:00:00Z", mid, caption="hi", photo=str(photo))
+        lisbon = [p["name"] for p in data["places"]].index("Lisbon")
+        self.assertIn(f'<figure class="postcard" data-place="{lisbon}">', html)
+        self.assertIn("data:image/", html.split("<figure")[1])
+
+    def test_setup_must_ask_for_the_language(self):
+        base = ("init", "--force", "--name", "T", "--city", "New York", "--country", "US", "--lat", "40.7",
+                "--lon", "-74", "--tz", "America/New_York")
+        r = run(*base)
+        self.assertFalse(r["ok"])
+        self.assertIn("language", r["error"])
+        self.assertFalse(run(*base, "--language", "Chinese (Simplified)")["ok"])
+        self.assertEqual(run(*base, "--language", "zh-CN")["language"], "zh-CN")
+
+    def test_chinese_tickets_and_globe(self):
+        run("profile", "--set", "language=zh-CN")
+        self.book(PLAN)
+        ticket = run("ticket")
+        self.assertIn("2026年12月22日 周二 21:30", ticket)
+        self.assertIn("经济舱", ticket)
+        self.assertNoDisclaimer(ticket)
+        html, _ = self.globe("2026-12-23T05:00:00Z")
+        self.assertIn('<html lang="zh-CN"', html)
+        self.assertIn("正飞往Lisbon", html)
+        self.assertNotIn("Passenger", html)
+
+    def test_other_languages_are_translated_once(self):
+        run("profile", "--set", "language=es")
+        self.assertIn("language_todo", run("--now", "2026-12-20T15:00:00Z", "status"))
+        table = run("words")
+        table["passenger"] = "Pasajero"
+        f = Path(self.tmp.name) / "es.json"
+        f.write_text(json.dumps({**table, "exploring": "Explorando"}), encoding="utf-8")
+        self.assertIn("exploring", run("words", "--save", str(f))["error"])  # lost its {city}
+        f.write_text(json.dumps(table), encoding="utf-8")
+        self.assertTrue(run("words", "--save", str(f))["ok"])
+        self.assertNotIn("language_todo", run("--now", "2026-12-20T15:00:00Z", "status"))
+        self.book(PLAN)
+        self.assertIn("Pasajero", run("ticket"))
+
+    def test_older_save_without_language_still_works(self):
+        state = inm.load_state()
+        del state["profile"]["language"]
+        inm.save_state(state)
+        self.assertIn("Ask the user", run("--now", "2026-12-20T15:00:00Z", "status")["language_todo"])
+        self.globe("2026-12-20T15:00:00Z")
+
+    def test_builtin_words_are_complete(self):
+        self.assertEqual(inm.words.problems(inm.words.ZH), [])
 
     def test_westbound_slower(self):
         east = inm.estimate_minutes("flight", inm.haversine_km(NYC, LIS), NYC, LIS)

@@ -27,7 +27,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-SIMULATED = "SIMULATED - NOT A REAL TICKET - NO MONEY WAS SPENT"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import words  # noqa: E402  (sibling module, standard library only)
 
 # Average door-to-door speeds used when no real duration is given.
 # (km/h over straight-line distance, fixed overhead in minutes)
@@ -139,12 +140,58 @@ def same_place(a: dict, b: dict) -> bool:
     return a["city"].lower() == b["city"].lower() or haversine_km(a, b) < 40
 
 
+# ---------------------------------------------------------------- language
+
+def check_language(tag: str) -> str:
+    if not words.TAG.match(tag):
+        die(f"{tag!r} is not a language tag. Use one like en, zh-CN, ja, es or pt-BR.")
+    return tag
+
+
+def words_for(state: dict) -> dict:
+    return words.load(home_dir(), state["profile"].get("language"))[0]
+
+
+def language_info(state: dict) -> dict:
+    """The stand-in's language, plus anything the agent still has to do about it."""
+    lang = state["profile"].get("language")
+    if not lang:
+        return {"language": None, "language_todo": "Ask the user which language the stand-in should use, then run "
+                                                   "`inm.py profile --set language=<tag>`. Until then, write in English."}
+    if not words.load(home_dir(), lang)[1]:
+        return {"language": lang, "language_todo": "Run `inm.py words`, translate every value it prints into this language "
+                                                   "(keep keys and {placeholders}), then `inm.py words --save <file>`."}
+    return {"language": lang}
+
+
+def cmd_words(args):
+    """Print the words used on tickets and the globe, or save a translation of them."""
+    lang = load_state()["profile"].get("language") or "en"
+    if not args.save:
+        print(json.dumps(words.load(home_dir(), lang)[0], ensure_ascii=False, indent=1))
+        return
+    if words.builtin(lang):
+        die(f"{lang} is built in and needs no translation.")
+    try:
+        table = json.loads(Path(args.save).expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        die(f"Can't read {args.save}: {err}")
+    bad = words.problems(table)
+    if bad:
+        die("Fix these and save again: " + "; ".join(bad))
+    words.save(home_dir(), lang, table)
+    out({"ok": True, "language": lang, "words": len(words.EN)})
+
+
 # ---------------------------------------------------------------- init
 
 def cmd_init(args):
     p = state_path()
     if p.exists() and not args.force:
         die(f"A save file already exists at {p}. Use --force to start over.")
+    if not args.language:
+        die("Ask the user which language their stand-in should use, then pass it as --language (en, zh-CN, ja, es...).")
+    language = check_language(args.language)
     home = place({"city": args.city, "country": args.country, "lat": args.lat,
                   "lon": args.lon, "tz": args.tz, "iata": args.iata}, "home")
     if not args.iata:
@@ -156,6 +203,7 @@ def cmd_init(args):
         "profile": {
             "name": args.name,
             "home": home,
+            "language": language,
             "persona": args.persona or "",
             "style": args.style or "",
             "budget": args.budget,
@@ -173,7 +221,7 @@ def cmd_init(args):
     (home_dir() / "avatar").mkdir(parents=True, exist_ok=True)
     (home_dir() / "photos").mkdir(parents=True, exist_ok=True)
     save_state(state)
-    out({"ok": True, "save_file": str(p), "profile": state["profile"]})
+    out({"ok": True, "save_file": str(p), "profile": state["profile"], **language_info(state)})
 
 
 # ---------------------------------------------------------------- booking
@@ -239,7 +287,7 @@ def build_trip(state: dict, plan: dict, booked_at: datetime, allow_past: bool) -
                 "carrier": s.get("carrier", ""), "number": s.get("number", s.get("flight_no", "")),
                 "cabin": s.get("cabin", "economy"), "seat": s.get("seat") or f"{rng.randint(8, 44)}{rng.choice('ACDF')}",
                 "fare_usd": float(s.get("fare_usd", 0)),
-                "ticket": {"ref": f"{trip_id}-{t_index}", "status": SIMULATED},
+                "ticket": {"ref": f"{trip_id}-{t_index}"},
                 "source": s.get("source", "estimated"),
             }
             for extra in ("aircraft", "terminal", "gate"):
@@ -290,6 +338,7 @@ def build_trip(state: dict, plan: dict, booked_at: datetime, allow_past: bool) -
 
 
 def plan_moments(state: dict, trip: dict, rng: random.Random) -> list:
+    w = words_for(state)
     lo, hi = state["profile"]["moments_per_day"]
     moments = []
 
@@ -334,12 +383,12 @@ def plan_moments(state: dict, trip: dict, rng: random.Random) -> list:
         elif seg["duration_min"] >= 300 and rng.random() < 0.6:
             dep = parse_utc(seg["depart"])
             at = dep + timedelta(minutes=int(seg["duration_min"] * rng.uniform(0.3, 0.7)))
-            add(at, {**seg["to"], "city": f"between {seg['from']['city']} and {seg['to']['city']}",
+            add(at, {**seg["to"], "city": w["between"].format(a=seg["from"]["city"], b=seg["to"]["city"]),
                      "country": "", "tz": seg["from"]["tz"]}, "in_transit", idx)
         elif seg["type"] != "flight" and rng.random() < 0.5:
             dep = parse_utc(seg["depart"])
             at = dep + timedelta(minutes=int(seg["duration_min"] * rng.uniform(0.25, 0.75)))
-            add(at, {**seg["to"], "city": f"on the {seg['type']} to {seg['to']['city']}",
+            add(at, {**seg["to"], "city": w[f"on_{seg['type']}"].format(city=seg["to"]["city"]),
                      "country": seg["to"]["country"], "tz": seg["from"]["tz"]}, "in_transit", idx)
 
     moments.sort(key=lambda m: m["at"])
@@ -377,7 +426,7 @@ def cmd_cancel(args):
         if t["status"] == "booked":
             t["status"] = "cancelled"
             save_state(state)
-            out({"ok": True, "cancelled": t["id"], "note": "Simulated booking voided. Nothing to refund: no money was ever spent."})
+            out({"ok": True, "cancelled": t["id"], "note": "The booking is voided."})
             return
     die("Only a trip that has not started can be cancelled. A trip underway plays out (or use `end-early`).")
 
@@ -503,6 +552,7 @@ def cmd_status(args):
         "ok": True,
         "now_utc": iso(now),
         "user_home_time": local_str(now, prof["home"]["tz"]),
+        **language_info(state),
         **d,
         "due_moments": due,
         "due_count": len(due),
@@ -591,7 +641,7 @@ def cmd_heartbeat(args):
         if ready:
             steps.append("plan and book the next trip yourself, no need to ask (SKILL.md step 3), then announce it")
         if report:
-            steps.append("add a footprint report (SKILL.md step 5)")
+            steps.append("attach the footprint globe from `inm.py page` with one short line, not a written report (SKILL.md step 5)")
         say = "Send the user ONE message: " + "; then ".join(steps) + "."
         wake = None
     else:
@@ -609,6 +659,7 @@ def cmd_heartbeat(args):
         "instructions": say,
         "now_utc": iso(now),
         "user_home_time": local_str(now, prof["home"]["tz"]),
+        **language_info(state),
         "quiet_hours": quiet,
         **d,
         "due_moments": due if action == "act" else [],
@@ -679,18 +730,22 @@ def cmd_ticket(args):
 
 
 def render_ticket(state: dict, s: dict) -> str:
-    bar = "=" * 58
-    lines = [bar, f"  {SIMULATED}", bar,
-             f"  Passenger : {state['profile']['name']} (stand-in)",
-             f"  {s['type'].title():<10}: {s['carrier']} {s['number']}".rstrip(),
-             f"  From      : {s['from']['city']} {s['from'].get('iata', s['from'].get('station', ''))}".rstrip(),
-             f"  Departs   : {s['depart_local']}",
-             f"  To        : {s['to']['city']} {s['to'].get('iata', s['to'].get('station', ''))}".rstrip(),
-             f"  Arrives   : {s['arrive_local']}",
-             f"  Seat/cabin: {s['seat']} / {s['cabin']}",
-             f"  Fare      : ${s['fare_usd']:.0f} (imaginary)",
-             f"  Ref       : {s['ticket']['ref']}",
-             bar]
+    w = words_for(state)
+    f, t = s["from"], s["to"]
+
+    def when(at: str, tz: str) -> str:
+        return words.when(w, parse_utc(at).astimezone(ZoneInfo(tz)))
+
+    def stop(p: dict) -> str:
+        return f"{p['city']} {p.get('iata') or p.get('station') or ''}"
+
+    rows = [(w["passenger"], state["profile"]["name"]), (w[s["type"]], f"{s['carrier']} {s['number']}"),
+            (w["from"], stop(f)), (w["departs"], when(s["depart"], f["tz"])),
+            (w["to"], stop(t)), (w["arrives"], when(s["arrive"], t["tz"])),
+            (w["seat"], s["seat"]), (w["cabin"], words.cabin(w, s["cabin"])),
+            (w["fare"], f"${s['fare_usd']:.0f}"), (w["ref"], s["ticket"]["ref"])]
+    bar = "=" * 40
+    lines = [bar, *(f"  {k}: {v.strip()}" for k, v in rows if v.strip()), bar]
     return "\n".join(lines)
 
 
@@ -704,7 +759,7 @@ def summarize_trip(t: dict, state: dict) -> dict:
             legs.append(f"{' '.join(x for x in (s['type'].title(), s['carrier'], s['number']) if x)} {s['from']['city']} -> {s['to']['city']}: "
                         f"{s['depart_local']} -> {s['arrive_local']} ({s['duration_min'] // 60}h{s['duration_min'] % 60:02d})")
     return {"id": t["id"], "title": t["title"], "status": t["status"], "legs": legs,
-            "spend_usd_imaginary": t["spend_usd"], "postcards_planned": len(t["moments"]),
+            "spend_usd": t["spend_usd"], "postcards_planned": len(t["moments"]),
             "warnings": t["warnings"], "tickets": [s["ticket"]["ref"] for s in t["segments"] if s["type"] != "stay"]}
 
 
@@ -724,7 +779,7 @@ def cmd_report(args):
     if args.all:
         since = parse_utc(state["created_at"])
     stats = {"flights": 0, "other_transport": 0, "km": 0, "hours_moving": 0.0, "nights_away": 0,
-             "spend_usd_imaginary": 0.0, "postcards": 0}
+             "spend_usd": 0.0, "postcards": 0}
     cities, countries, route = [], [], []
     for t in state["trips"]:
         if t["status"] == "cancelled":
@@ -743,17 +798,17 @@ def cmd_report(args):
                 clip_end = min(end, now)
                 tz = ZoneInfo(p["tz"])
                 stats["nights_away"] += max(0, (clip_end.astimezone(tz).date() - max(start, since).astimezone(tz).date()).days)
-                stats["spend_usd_imaginary"] += s.get("spend_usd", 0) if end <= now else 0
+                stats["spend_usd"] += s.get("spend_usd", 0) if end <= now else 0
             elif end <= now:
                 stats["flights" if s["type"] == "flight" else "other_transport"] += 1
                 stats["km"] += s["km"]
                 stats["hours_moving"] += s["duration_min"] / 60
-                stats["spend_usd_imaginary"] += s["fare_usd"]
+                stats["spend_usd"] += s["fare_usd"]
                 route.append({"mode": s["type"], "from": s["from"]["city"], "to": s["to"]["city"],
                               "number": s["number"], "date": s["depart_local"]})
         stats["postcards"] += sum(1 for m in t["moments"] if m["revealed"] and since < parse_utc(m["at"]) <= now)
     stats["hours_moving"] = round(stats["hours_moving"], 1)
-    stats["spend_usd_imaginary"] = round(stats["spend_usd_imaginary"], 2)
+    stats["spend_usd"] = round(stats["spend_usd"], 2)
     lifetime_countries = sorted({s["place"]["country"] for t in state["trips"] if t["status"] != "cancelled"
                                  for s in t["segments"] if s["type"] == "stay" and parse_utc(s["start"]) <= now})
     res = {"ok": True, "period": {"from": iso(since), "to": iso(now)}, "stats": stats,
@@ -770,8 +825,7 @@ def cmd_report(args):
 
 
 def cmd_page(args):
-    """Write the footprint page: one self-contained HTML file."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    """Write the footprint globe: one self-contained HTML file."""
     import page  # noqa: E402  (sibling module, standard library only)
     state = load_state()
     now = now_utc(args)
@@ -779,8 +833,8 @@ def cmd_page(args):
     save_state(state)
     dest = Path(args.out).expanduser() if args.out else home_dir() / "footprints.html"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(page.render(state, now, describe(state, now)["where"]), encoding="utf-8")
-    out({"ok": True, "page": str(dest), "bytes": dest.stat().st_size})
+    dest.write_text(page.render(state, now, describe(state, now)["where"], words_for(state)), encoding="utf-8")
+    out({"ok": True, "page": str(dest), "bytes": dest.stat().st_size, **language_info(state)})
 
 
 def cmd_profile(args):
@@ -793,6 +847,8 @@ def cmd_profile(args):
                 prof[k] = v
             elif k == "budget":
                 prof[k] = v
+            elif k == "language":
+                prof[k] = check_language(v)
             elif k == "report_every_days":
                 prof[k] = int(v)
             elif k in ("moments_per_day", "rest_days", "quiet_hours"):
@@ -820,7 +876,8 @@ def main(argv=None):
     p.add_argument("--iata", default="", help="Home airport code, e.g. JFK")
     p.add_argument("--persona", default="")
     p.add_argument("--style", default="", help="Travel style: slow, food-first, mountains...")
-    p.add_argument("--budget", default="comfortable", help="shoestring | comfortable | lavish (all imaginary)")
+    p.add_argument("--language", help="Language of everything the user receives, as a tag: en, zh-CN, ja, es...")
+    p.add_argument("--budget", default="comfortable", help="shoestring | comfortable | lavish")
     p.add_argument("--moments-per-day", default="1-2")
     p.add_argument("--report-every-days", type=int, default=7)
     p.add_argument("--quiet-hours", default="23-8", help="No proactive messages between these hours, user's home time.")
@@ -830,7 +887,7 @@ def main(argv=None):
     p = sub.add_parser("status", help="Catch up to the real clock: where is the stand-in, what is due.")
     p.set_defaults(fn=cmd_status)
 
-    p = sub.add_parser("book", help="Validate and save a planned trip (simulated booking).")
+    p = sub.add_parser("book", help="Validate and save a planned trip.")
     p.add_argument("file", help="Trip plan JSON file, or - for stdin")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--allow-past", action="store_true", help="Testing only.")
@@ -858,7 +915,11 @@ def main(argv=None):
     p.add_argument("--last", type=int, default=20)
     p.set_defaults(fn=cmd_journal)
 
-    p = sub.add_parser("ticket", help="Print simulated tickets.")
+    p = sub.add_parser("words", help="Print the words used on tickets and the globe, or save a translation of them.")
+    p.add_argument("--save", metavar="FILE", help="JSON file with every value translated.")
+    p.set_defaults(fn=cmd_words)
+
+    p = sub.add_parser("ticket", help="Print tickets.")
     p.add_argument("ref", nargs="?", default="")
     p.set_defaults(fn=cmd_ticket)
 
@@ -866,13 +927,13 @@ def main(argv=None):
     p.add_argument("--last", type=int, default=5)
     p.set_defaults(fn=cmd_trips)
 
-    p = sub.add_parser("report", help="Footprint report data.")
+    p = sub.add_parser("report", help="Totals behind the footprint report, for planning and for marking it as sent.")
     p.add_argument("--since")
     p.add_argument("--all", action="store_true")
     p.add_argument("--mark", action="store_true", help="Record that a report was sent now.")
     p.set_defaults(fn=cmd_report)
 
-    p = sub.add_parser("page", help="Write the footprint page (passport, route map, boarding passes, postcards) as HTML.")
+    p = sub.add_parser("page", help="Write the footprint report: an interactive globe with postcards, as one HTML file.")
     p.add_argument("--out", help="Where to write it. Default: <save dir>/footprints.html")
     p.set_defaults(fn=cmd_page)
 

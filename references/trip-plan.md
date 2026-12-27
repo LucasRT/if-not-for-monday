@@ -1,7 +1,7 @@
 # Trip plan format
 
 `inm.py book plan.json` takes one JSON object. The script validates it, computes the
-real times, assigns simulated ticket refs and seats, and schedules postcard moments.
+real times, assigns ticket refs and seats, and schedules postcard moments.
 
 ```json
 {
@@ -56,6 +56,11 @@ real times, assigns simulated ticket refs and seats, and schedules postcard mome
 }
 ```
 
+## Language
+
+Write `title`, `why`, `city`, `country`, lodging and `plans` in the stand-in's language:
+they appear on tickets, postcards and the globe. Spell a city the same way every time.
+
 ## Rules the script enforces
 
 - **Places** need `city`, `country`, `lat`, `lon`, and an IANA `tz`. Add `iata` for
@@ -76,8 +81,8 @@ real times, assigns simulated ticket refs and seats, and schedules postcard mome
 - Flights longer than any real nonstop (about 15,500 km) are rejected: add a
   connection (flight, short stay or none, flight). A connection is just two flights in
   a row with a realistic layover (at least 1 hour, 2 for international).
-- `fare_usd`, `nightly_usd` and `daily_usd` are imaginary amounts used only for the
-  footprint report. Keep them realistic for the persona's budget.
+- `fare_usd`, `nightly_usd` and `daily_usd` are story amounts used only for the
+  tickets and totals. Keep them realistic for the persona's budget.
 
 ## Good plans
 
