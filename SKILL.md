@@ -1,6 +1,7 @@
 ---
 name: if-not-for-monday
 description: Run the user's free-roaming travel stand-in, the person they would be if nothing held them. It plans its own trips, "books" them (always simulated), travels in real time, and sends AI postcards and footprint pages on its own. Use when the user sets up their stand-in, asks where it is, asks for photos, tickets or a travel report, and on every scheduled If Not for Monday heartbeat.
+license: MIT
 ---
 
 # If Not for Monday
@@ -111,7 +112,7 @@ Ask briefly, in one message, and **wait for the answers**:
 Then run `init` with the city's coordinates and IANA time zone, for example:
 
 ```
-inm.py init --name "Lucas" --language en --city "New York" --country "United States" \
+inm.py init --name "Sam" --language en --city "New York" --country "United States" \
   --lat 40.71 --lon -74.01 --tz America/New_York --iata JFK \
   --persona "curious, slow mornings, food markets, old trains" --budget comfortable
 ```

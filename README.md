@@ -15,11 +15,40 @@ departure, a new city, a trip booked) it writes to you.
 
 ## Install
 
-- **Muse** (first fully supported host): see `references/hosts/muse.md`.
-- Claude Code: `~/.claude/skills/if-not-for-monday/`
-- Other agents that read `SKILL.md` skills: their skills folder.
+### Muse
+
+Paste this into a Muse chat:
+
+```text
+Install the skill from this GitHub repository: https://github.com/LucasRT/if-not-for-monday
+
+Read SKILL.md and skill.yaml first and check them for anything unsafe. Then copy the
+whole repository, including scripts/ and references/, into
+~/workspace/custom-skills/if-not-for-monday/ without changing my other skills. Run
+"python3 ~/workspace/custom-skills/if-not-for-monday/scripts/inm.py --help" to check it
+works, and tell me what you installed.
+```
+
+Meta doesn't document a way to install skills from a link. This prompt follows what
+community skill collections do, so it may need a nudge. If it doesn't work, see
+`references/hosts/muse.md` for other ways.
+
+To update later, say: "Update the if-not-for-monday skill from its GitHub repository."
+Your stand-in's life is saved in a separate folder, so updating doesn't touch it.
+
+### Claude Code
+
+```
+git clone https://github.com/LucasRT/if-not-for-monday ~/.claude/skills/if-not-for-monday
+```
+
+### Other agents
+
+- Agents that read `SKILL.md` skills: clone the repository into their skills folder.
 - Agents without skill support: paste `SKILL.md` into the system prompt and give the
   agent shell access to run `scripts/inm.py`.
+
+### After installing
 
 Needs Python 3.9+ (standard library only). On Windows, run `pip install tzdata` once.
 
@@ -35,6 +64,7 @@ To make a zip for an agent that installs skills from a file:
 | File | What it does |
 |---|---|
 | `SKILL.md` | Instructions the agent follows |
+| `skill.yaml` | Name and description for Muse's skill search |
 | `references/bible.md` | Rules that override everything (zero real transactions, real time, faces) |
 | `references/trip-plan.md` | The trip format the time engine accepts |
 | `references/postcards.md` | Writing postcards and making photos |
@@ -49,3 +79,8 @@ To make a zip for an agent that installs skills from a file:
 | `tests/` | `python3 -m unittest discover tests` |
 
 Your save file, avatar photos and postcards stay in `~/.if-not-for-monday/`.
+
+## License
+
+[MIT](LICENSE). Coastlines are from [Natural Earth](https://www.naturalearthdata.com/)
+(public domain).

@@ -1,0 +1,5 @@
+name: if-not-for-monday
+title: "If Not for Monday"
+description: "Run the user's free-roaming travel stand-in, the person they would be if nothing held them. It plans its own trips, \"books\" them (always simulated), travels in real time, and sends AI postcards and footprint pages on its own. Use when the user sets up their stand-in, asks where it is, asks for photos, tickets or a travel report, and on every scheduled If Not for Monday heartbeat."
+category: "Travel"
+include_in_prompt: false
