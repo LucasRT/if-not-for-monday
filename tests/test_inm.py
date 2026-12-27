@@ -267,6 +267,13 @@ class EngineTest(unittest.TestCase):
         west = inm.estimate_minutes("flight", inm.haversine_km(LIS, NYC), LIS, NYC)
         self.assertGreater(west, east)
 
+    def test_skill_yaml_matches_skill_md(self):
+        root = Path(__file__).resolve().parent.parent
+        md = dict(line.split(": ", 1) for line in (root / "SKILL.md").read_text("utf-8").split("---")[1].strip().splitlines())
+        yaml = dict(line.split(": ", 1) for line in (root / "skill.yaml").read_text("utf-8").strip().splitlines())
+        self.assertEqual(yaml["name"], md["name"])
+        self.assertEqual(json.loads(yaml["description"]), md["description"])
+
 
 if __name__ == "__main__":
     unittest.main()

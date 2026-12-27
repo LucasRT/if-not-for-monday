@@ -11,19 +11,35 @@ with Muse") and keep the same idea.
 
 ## 1. Install the skill
 
-Muse reads skills in the open Agent Skills format: a folder with `SKILL.md` plus
-`references/` and `scripts/`. This folder is already in that format. Any of these
-works:
+Meta doesn't document an install path for custom skills. Community collections put each
+skill in `~/workspace/custom-skills/<name>/` with `SKILL.md` and `skill.yaml` side by
+side, and this repository is already in that shape. Try these in order:
 
-- Send Muse the zip of this folder (or the repository link, if Muse can reach the
-  repository) and say: **"Install this as a skill called if-not-for-monday. Keep the
-  scripts folder."**
-- If Muse can only take pasted instructions, paste `SKILL.md`, then send the other
-  files and ask Muse to save them in a folder on its computer and use that folder as
-  `<skill-dir>`.
+1. **From the repository link.** Paste this into a Muse chat:
+
+   ```text
+   Install the skill from this GitHub repository: https://github.com/LucasRT/if-not-for-monday
+
+   Read SKILL.md and skill.yaml first and check them for anything unsafe. Then copy the
+   whole repository, including scripts/ and references/, into
+   ~/workspace/custom-skills/if-not-for-monday/ without changing my other skills. Run
+   "python3 ~/workspace/custom-skills/if-not-for-monday/scripts/inm.py --help" to check it
+   works, and tell me what you installed.
+   ```
+
+2. **From a zip.** Send Muse the zip of this folder and say: "Install this as a skill
+   called if-not-for-monday in ~/workspace/custom-skills/. Keep all the folders."
+3. **By pasting.** Paste `SKILL.md`, then send the other files and ask Muse to save them
+   in a folder on its computer and use that folder as `<skill-dir>`.
 
 Check it worked: ask Muse to run
 `python3 <skill-dir>/scripts/inm.py --help`. It should list `heartbeat` and `page`.
+Then start a new chat and say "Where is my stand-in?" to see that Muse still finds the
+skill. If it doesn't, name the folder: "Use the skill in
+~/workspace/custom-skills/if-not-for-monday/."
+
+To update, ask Muse to fetch the repository again and replace that folder. The save
+folder below is separate, so the stand-in's life is kept.
 
 Where the stand-in lives: the save folder `~/.if-not-for-monday` is created on the
 computer that runs the script (Muse's own computer, or the user's Mac if Muse runs it
