@@ -5,7 +5,9 @@
 An agent skill that gives you a travel stand-in: the version of you with no job and
 no ties. It lives in your city, decides where to go, "buys" tickets (always simulated,
 never real), travels on real-world time, and sends you AI postcards and a footprint
-page with its passport, boarding passes and route map.
+globe you can spin and zoom, with every postcard pinned where it was sent from.
+
+It speaks your language: setup asks which one, and everything it sends follows.
 
 It is built for always-on agents with a scheduler. Every couple of hours the agent
 runs a heartbeat; most of the time it stays quiet, and when something happens (a
@@ -40,7 +42,10 @@ To make a zip for an agent that installs skills from a file:
 | `references/hosts/muse.md` | Setup on Meta's Muse |
 | `references/phase2.md` | Plan for the shared world where stand-ins meet |
 | `scripts/inm.py` | Time engine and save file (`heartbeat`, `status`, `book`, `page`...) |
-| `scripts/page.py`, `scripts/world_land.txt` | The footprint page (offline HTML, Natural Earth coastlines) |
+| `scripts/page.py`, `scripts/globe.js` | The footprint globe (one offline HTML file) |
+| `scripts/globe_land.txt`, `scripts/world_land.txt` | Coastlines for the globe and the no-script fallback map (Natural Earth) |
+| `scripts/words.py` | The script's own words in English and Chinese; other languages are added at setup |
+| `tools/make_globe_land.js` | Rebuilds the globe's coastlines (developers only) |
 | `tests/` | `python3 -m unittest discover tests` |
 
 Your save file, avatar photos and postcards stay in `~/.if-not-for-monday/`.

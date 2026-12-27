@@ -41,7 +41,7 @@ Ask Muse to create a recurring scheduled task:
 > Every 2 hours, run this: "If Not for Monday heartbeat. Use the if-not-for-monday
 > skill: run inm.py heartbeat and follow its instructions. If it says silent or wait,
 > finish without messaging me. If it says act, do everything in todo and send me one
-> message with the postcard images or the footprint page."
+> message with the postcard images or the footprint globe."
 
 The task appears in Muse's Upcoming tab, where it can be paused or deleted. Every two
 hours is enough: postcards are planned 1 to 2 a day, plus departures and arrivals.
@@ -50,13 +50,13 @@ If Muse sends a notification for every run even when the heartbeat is silent, te
 "For this task, only notify me when the heartbeat says act." If that isn't possible,
 switch to every 3 hours.
 
-## 4. Postcards and the footprint page on Muse
+## 4. Postcards and the footprint globe on Muse
 
 - **Images:** use Muse's own image generation with the prompt recipe in
   `references/postcards.md`. Save each image into the save folder's `photos/` and pass
-  it to `inm.py reveal --photo`, so the footprint page can show it later.
-- **Footprint page:** `inm.py page` writes `footprints.html`. Send it as a file, or ask
-  Muse to show it, or turn it into a Muse Space if the user wants a page they can come
+  it to `inm.py reveal --photo`, so the globe can show it later.
+- **Footprint globe:** `inm.py page` writes `footprints.html`. Send that file with one short
+  line, never a written report in its place, or ask Muse to show it, or turn it into a Muse Space if the user wants a page they can come
   back to.
 
 ## 5. Muse-specific rules (on top of the bible)

@@ -31,7 +31,7 @@ on any host.
      time zone, default 23 to 8). Nothing is lost; the next heartbeat after
      `next_heartbeat` will act.
    - `act`: the agent writes postcards, books the next trip on its own, and/or makes
-     the footprint page, then sends one message.
+     the footprint globe, then sends one message.
 
 3. The agent's message goes to the user through the host's normal channel (app
    notification, Telegram, email...).
